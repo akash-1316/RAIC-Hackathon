@@ -553,14 +553,14 @@ export default function App() {
           <>
             <div className="stats">
               {[
-                ['Website visitors', data.stats?.participants],
                 ['All registrations', data.stats?.totalRegistrations],
+                ['Verified collection', money(data.stats?.verifiedCollections)],
                 ['Active registrations', data.stats?.activeRegistrations],
                 ['Cancelled registrations', data.stats?.cancelledRegistrations],
                 ['Pending payments', data.stats?.pendingPayments],
                 ['Approved payments', data.stats?.approvedPayments],
                 ['Rejected payments', data.stats?.rejectedPayments],
-                ['Verified collection', money(data.stats?.verifiedCollections)]
+                ['Website visitors', data.stats?.participants]
               ].map(([label, value]) => (
                 <article key={label}>
                   <span>{label}</span>
