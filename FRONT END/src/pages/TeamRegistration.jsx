@@ -53,7 +53,7 @@ const getEligibleTiers = members => {
 
 // Display Advanced as Medium without changing backend tier name
 const getDisplayTierName = tierName => {
-  return tierName === 'Advanced' ? 'Medium' : tierName;
+  return tierName === 'Advanced' ? 'Advanced' : tierName;
 };
 
 // Tier descriptions
