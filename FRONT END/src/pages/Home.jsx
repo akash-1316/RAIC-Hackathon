@@ -53,22 +53,6 @@ export default function Home() {
 
           <div className="hero-badges">
 
-            <div className="early-bird-pill">
-              <span className="early-bird-dot" />
-
-              <span className="early-bird-label">
-                EARLY BIRD LIVE
-              </span>
-
-              <span className="early-bird-divider">/</span>
-
-              <span className="early-bird-text">
-                First 25 registrations only
-              </span>
-
-              <span className="early-bird-arrow">↗</span>
-            </div>
-
             <div className="eyebrow-pill">
               <span className="status-dot" />
 
