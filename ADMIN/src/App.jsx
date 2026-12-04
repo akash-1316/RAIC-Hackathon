@@ -87,6 +87,24 @@ function date(v) {
   return v ? new Date(v).toLocaleString('en-IN') : '—';
 }
 
+// Safely convert API values to text before rendering them in React.
+// Some API responses contain populated registration objects instead of strings.
+function displayValue(value, fallback = '—') {
+  if (value === null || value === undefined || value === '') return fallback;
+  if (typeof value === 'string' || typeof value === 'number') return value;
+  if (typeof value === 'object') {
+    if (value.registrationId !== undefined && value.registrationId !== value) {
+      return displayValue(value.registrationId, fallback);
+    }
+    for (const key of ['name', 'teamName', 'title', 'label', 'email']) {
+      if (value[key] !== undefined && value[key] !== value) {
+        return displayValue(value[key], fallback);
+      }
+    }
+  }
+  return fallback;
+}
+
 export default function App() {
   const [token, setToken] = useState(
     localStorage.getItem('raicAdminToken') || ''
@@ -102,6 +120,7 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [tierFilter, setTierFilter] = useState('all');
+  const [collegeFilter, setCollegeFilter] = useState('all');
 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -132,7 +151,8 @@ export default function App() {
         const q = new URLSearchParams({
           search,
           status,
-          tier: tierFilter
+          tier: tierFilter,
+          ...(page === 'registrations' ? { college: collegeFilter } : {})
         });
 
         setData(
@@ -187,7 +207,7 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }, [token, page, search, status, tierFilter]);
+  }, [token, page, search, status, tierFilter, collegeFilter]);
 
   useEffect(() => {
     load();
@@ -471,6 +491,50 @@ export default function App() {
 
   return (
     <div className="shell">
+      <style>{`
+        .overview-stat, .registration-summary-card { position: relative; overflow: hidden; }
+        .overview-stat::before, .registration-summary-card::before { content: ""; position: absolute; top: 0; left: 14px; width: 34px; height: 2px; background: #ff6b35; border-radius: 0 0 4px 4px; }
+        .overview-stat { min-height: 142px; padding: 27px 26px; border: 1px solid rgba(255,255,255,.09); border-radius: 17px; background: linear-gradient(145deg,#171720,#111118); box-shadow: 0 8px 24px rgba(0,0,0,.16); transition: transform .2s ease,border-color .2s ease; }
+        .overview-stat:hover, .registration-summary-card:hover { transform: translateY(-2px); border-color: rgba(255,107,53,.38); }
+        .overview-stat span, .registration-summary-card span { display:block; color:#a6a6b2; font-size:14px; margin-bottom:25px; }
+        .overview-stat strong { display:block; color:#f8f8fb; font-size: clamp(25px,2.2vw,35px); font-weight:800; letter-spacing:-.7px; line-height:1.1; }
+        .overview-stat-2 strong { font-size: clamp(23px,2vw,34px); }
+        .registration-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; margin: 4px 0 22px; }
+        .registration-summary-card { min-width:0; min-height:142px; padding:25px 26px 21px; border:1px solid rgba(255,255,255,.09); border-radius:17px; background:linear-gradient(145deg,#171720,#111118); box-shadow:0 8px 24px rgba(0,0,0,.16); transition:transform .2s ease,border-color .2s ease; }
+        .registration-summary-card strong { display:block; color:#f8f8fb; font-size:clamp(25px,2.1vw,34px); font-weight:800; line-height:1.12; letter-spacing:-.6px; overflow-wrap:anywhere; }
+        .registration-summary-card small { display:block; margin-top:10px; color:#777784; font-size:11px; }
+        .college-card strong { font-size:clamp(19px,1.8vw,27px); }
+        .filters { align-items:center; gap:12px; flex-wrap:wrap; }
+        .filters select, .filters .search { min-height:44px; border:1px solid rgba(255,255,255,.11); border-radius:11px; background:#15151e; color:#e9e9ef; }
+        .filters select { padding:0 38px 0 14px; min-width:145px; }
+        .filters select:focus, .filters input:focus { outline:none; border-color:#ff6b35; box-shadow:0 0 0 3px rgba(255,107,53,.12); }
+        .filters .college-filter { min-width:220px; max-width:320px; }
+        .registrations-table-wrap { border:1px solid rgba(255,255,255,.09); border-radius:16px; background:#111118; overflow:auto; box-shadow:0 12px 30px rgba(0,0,0,.18); }
+        .registrations-table-wrap table { width:100%; min-width:980px; border-collapse:separate; border-spacing:0; }
+        .registrations-table-wrap thead { position:sticky; top:0; z-index:2; }
+        .registrations-table-wrap th { padding:17px 19px; color:#aeb0bd; background:#191923; border-bottom:1px solid rgba(255,255,255,.1); font-size:11px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; white-space:nowrap; }
+        .registrations-table-wrap td { padding:17px 19px; color:#e7e7ed; border-bottom:1px solid rgba(255,255,255,.065); vertical-align:middle; font-size:13px; }
+        .registrations-table-wrap tbody tr:not(.team-members-expanded):hover { background:rgba(255,255,255,.025); }
+        .registrations-table-wrap td small { display:block; margin-top:5px; color:#858592; font-size:11px; line-height:1.45; }
+        .registrations-table-wrap tbody tr:last-child td { border-bottom:0; }
+        .team-members-toggle { display:inline-flex; align-items:center; gap:8px; padding:9px 12px; border:1px solid rgba(169,138,203,.3); border-radius:10px; background:rgba(128,84,165,.13); color:#c8a9e8; font-weight:700; white-space:nowrap; cursor:pointer; }
+        .team-members-toggle:hover { background:rgba(128,84,165,.23); }
+        .team-members-toggle span { font-size:18px; line-height:12px; }
+        .team-members-expanded td { padding:0!important; background:#0e0e15; }
+        .team-members-container { padding:22px; border-top:1px solid rgba(255,107,53,.2); border-bottom:1px solid rgba(255,255,255,.06); }
+        .team-members-title { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+        .team-members-title h3 { margin:0; color:#f5f5f8; font-size:15px; }
+        .team-members-title p { margin:5px 0 0; color:#858592; font-size:12px; }
+        .team-members-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; }
+        .team-member-card { display:flex; gap:13px; align-items:flex-start; padding:15px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:#171720; }
+        .team-member-number { display:grid; place-items:center; flex:0 0 34px; width:34px; height:34px; border-radius:9px; background:rgba(255,107,53,.12); color:#ff8a60; font-size:12px; font-weight:800; }
+        .team-member-info { min-width:0; display:grid; gap:6px; color:#a5a5b1; font-size:11px; overflow-wrap:anywhere; }
+        .team-member-name { display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:#f2f2f6; font-size:13px; }
+        .team-leader-label, .team-tier-label { padding:5px 8px; border-radius:7px; background:rgba(255,107,53,.12); color:#ff916c; font-size:9px; font-weight:800; letter-spacing:.5px; }
+        .team-members-empty { color:#9999a5; font-size:12px; }
+        @media (max-width:900px) { .registration-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+        @media (max-width:600px) { .registration-summary { grid-template-columns:1fr; gap:11px; } .registration-summary-card { min-height:116px; padding:20px; } .registration-summary-card span { margin-bottom:17px; } .overview-stat { min-height:118px; padding:21px; } .overview-stat span { margin-bottom:18px; } .filters .college-filter { width:100%; max-width:none; } .team-members-container { padding:15px; } .team-members-grid { grid-template-columns:1fr; } }
+      `}</style>
 
       <aside className={mobile ? 'open' : ''}>
 
@@ -492,6 +556,7 @@ export default function App() {
               setSearch('');
               setStatus('all');
               setTierFilter('all');
+              setCollegeFilter('all');
               setSelectedEnquiry(null);
               setExpandedTeam(null);
               setMobile(false);
@@ -561,8 +626,8 @@ export default function App() {
                 ['Approved payments', data.stats?.approvedPayments],
                 ['Rejected payments', data.stats?.rejectedPayments],
                 ['Website visitors', data.stats?.participants]
-              ].map(([label, value]) => (
-                <article key={label}>
+              ].map(([label, value], index) => (
+                <article className={`overview-stat overview-stat-${index + 1}`} key={label}>
                   <span>{label}</span>
                   <strong>{value ?? '—'}</strong>
                 </article>
@@ -663,6 +728,19 @@ export default function App() {
                       <option key={x}>{x}</option>
                     ))}
                   </select>
+                  {page === 'registrations' && (
+                    <select
+                      className="college-filter"
+                      value={collegeFilter}
+                      onChange={e => setCollegeFilter(e.target.value)}
+                      aria-label="Filter registrations by college"
+                    >
+                      <option value="all">All colleges</option>
+                      {(data.collegeOptions || []).map(college => (
+                        <option key={college} value={college}>{college}</option>
+                      ))}
+                    </select>
+                  )}
                 </>
               )}
 
@@ -732,7 +810,27 @@ export default function App() {
               )}
             </div>
 
-            <div className="table-wrap">
+            {page === 'registrations' && (
+              <section className="registration-summary" aria-label="Registration summary">
+                <article className="registration-summary-card participants-card">
+                  <span>Individual participants</span>
+                  <strong>{Number(data.participantTotal ?? 0).toLocaleString('en-IN')}</strong>
+                  <small>Total members across matching teams</small>
+                </article>
+                <article className="registration-summary-card teams-card">
+                  <span>Teams matching filters</span>
+                  <strong>{Number(data.total ?? (data.items || []).length).toLocaleString('en-IN')}</strong>
+                  <small>Based on current search and filters</small>
+                </article>
+                <article className="registration-summary-card college-card">
+                  <span>Selected college</span>
+                  <strong>{collegeFilter === 'all' ? 'All colleges' : collegeFilter}</strong>
+                  <small>College-wise registration view</small>
+                </article>
+              </section>
+            )}
+
+            <div className="table-wrap registrations-table-wrap">
 
               {page === 'registrations' && (
                 <table>
@@ -772,20 +870,18 @@ export default function App() {
                         <Fragment key={rowId}>
                           <tr>
                             <td>
-                              {typeof registration.registrationId === 'object'
-                                ? registration.registrationId?.registrationId
-                                : registration.registrationId}
+                              {displayValue(registration.registrationId)}
                               <small>{date(registration.createdAt)}</small>
                             </td>
 
                             <td>
-                              {registration.teamName}
-                              <small>{registration.collegeName}</small>
+                              {displayValue(registration.teamName)}
+                              <small>{displayValue(registration.collegeName)}</small>
                             </td>
 
                             <td>
-                              {registration.userId?.name}
-                              <small>{registration.userId?.email}</small>
+                              {displayValue(registration.userId?.name)}
+                              <small>{displayValue(registration.userId?.email)}</small>
                             </td>
 
                             <td>
@@ -805,19 +901,19 @@ export default function App() {
                               </button>
                             </td>
 
-                            <td>{typeof registration.tier === 'object' ? registration.tier?.name : registration.tier}</td>
+                            <td>{displayValue(registration.tier?.name ?? registration.tier)}</td>
 
                             <td>{money(registration.amount)}</td>
 
                             <td>
-                              <span className={`pill ${registration.status}`}>
-                                {registration.status}
+                              <span className={`pill ${displayValue(registration.status, 'neutral')}`}>
+                                {displayValue(registration.status)}
                               </span>
                             </td>
 
                             <td>
-                              <span className={`pill ${registration.latestPayment?.status || 'neutral'}`}>
-                                {registration.latestPayment?.status || 'not submitted'}
+                              <span className={`pill ${displayValue(registration.latestPayment?.status, 'neutral')}`}>
+                                {displayValue(registration.latestPayment?.status, 'not submitted')}
                               </span>
                             </td>
                           </tr>
@@ -830,7 +926,7 @@ export default function App() {
                                   <div className="team-members-title">
                                     <div>
                                       <h3>
-                                        {registration.teamName} — Team Members
+                                        {displayValue(registration.teamName, 'Team')} — Team Members
                                       </h3>
                                       <p>
                                         {members.length} registered members
@@ -838,7 +934,7 @@ export default function App() {
                                     </div>
 
                                     <span className="team-tier-label">
-                                      {typeof registration.tier === 'object' ? registration.tier?.name : registration.tier}
+                                      {displayValue(registration.tier?.name ?? registration.tier)}
                                     </span>
                                   </div>
 
@@ -861,7 +957,7 @@ export default function App() {
                                             <div className="team-member-info">
                                               <div className="team-member-name">
                                                 <strong>
-                                                  {member.name || 'Name unavailable'}
+                                                  {displayValue(member.name, 'Name unavailable')}
                                                 </strong>
 
                                                 {isLeader && (
@@ -872,11 +968,11 @@ export default function App() {
                                               </div>
 
                                               <span>
-                                                {member.email || 'Email unavailable'}
+                                                {displayValue(member.email, 'Email unavailable')}
                                               </span>
 
                                               <span>
-                                                {member.phone || 'Phone unavailable'}
+                                                {displayValue(member.phone, 'Phone unavailable')}
                                               </span>
                                             </div>
                                           </div>
