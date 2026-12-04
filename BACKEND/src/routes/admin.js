@@ -15,7 +15,6 @@ import { audit } from '../utils/audit.js';
 
 const r = Router();
 
-// All admin routes require authentication and admin access.
 r.use(auth, adminOnly);
 
 // =====================================
@@ -106,6 +105,7 @@ r.get('/registrations', async (req, res, next) => {
     const {
       status = 'all',
       tier = 'all',
+      college = 'all',
       search = ''
     } = req.query;
 
@@ -113,19 +113,49 @@ r.get('/registrations', async (req, res, next) => {
 
     if (status !== 'all') f.status = status;
     if (tier !== 'all') f.tier = tier;
+    if (college !== 'all') f.collegeName = college;
 
-    if (search) {
+    const query = String(search).trim();
+
+    if (query) {
       f.$or = [
-        { registrationId: { $regex: search, $options: 'i' } },
-        { teamName: { $regex: search, $options: 'i' } },
-        { collegeName: { $regex: search, $options: 'i' } }
+        { registrationId: { $regex: query, $options: 'i' } },
+        { teamName: { $regex: query, $options: 'i' } },
+        { collegeName: { $regex: query, $options: 'i' } }
       ];
     }
 
-    const items = await Registration.find(f)
-      .populate('userId', 'name email phone')
-      .sort({ createdAt: -1 })
-      .limit(500);
+    const [
+      items,
+      total,
+      participantAgg,
+      collegeNames
+    ] = await Promise.all([
+      Registration.find(f)
+        .populate('userId', 'name email phone')
+        .sort({ createdAt: -1 })
+        .limit(500),
+
+      Registration.countDocuments(f),
+
+      Registration.aggregate([
+        { $match: f },
+        {
+          $group: {
+            _id: null,
+            total: {
+              $sum: {
+                $size: { $ifNull: ['$members', []] }
+              }
+            }
+          }
+        }
+      ]),
+
+      Registration.distinct('collegeName', {
+        collegeName: { $exists: true, $nin: ['', null] }
+      })
+    ]);
 
     const withPayment = await Promise.all(
       items.map(async x => {
@@ -144,12 +174,21 @@ r.get('/registrations', async (req, res, next) => {
 
     res.json({
       items: withPayment,
-      total: withPayment.length
+      total,
+      participantTotal: participantAgg[0]?.total || 0,
+      collegeOptions: collegeNames
+        .map(name => String(name).trim())
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b))
     });
   } catch (e) {
     next(e);
   }
 });
+
+// =====================================
+// SINGLE REGISTRATION
+// =====================================
 
 r.get('/registrations/:id', async (req, res, next) => {
   try {
@@ -237,6 +276,10 @@ r.get('/payments', async (req, res, next) => {
     next(e);
   }
 });
+
+// =====================================
+// REVIEW PAYMENT
+// =====================================
 
 r.patch('/payments/:id/review', async (req, res, next) => {
   try {
@@ -417,7 +460,6 @@ r.get('/logs', async (req, res, next) => {
 // CONTACT ENQUIRIES
 // =====================================
 
-// GET ALL ENQUIRIES
 r.get('/enquiries', async (req, res, next) => {
   try {
     const {
@@ -470,7 +512,10 @@ r.get('/enquiries', async (req, res, next) => {
   }
 });
 
-// GET UNREAD ENQUIRY COUNT
+// =====================================
+// UNREAD ENQUIRY COUNT
+// =====================================
+
 r.get('/enquiries/unread-count', async (_req, res, next) => {
   try {
     const unread = await ContactEnquiry.countDocuments({
@@ -483,7 +528,10 @@ r.get('/enquiries/unread-count', async (_req, res, next) => {
   }
 });
 
+// =====================================
 // MARK ENQUIRY AS READ
+// =====================================
+
 r.patch('/enquiries/:id/read', async (req, res, next) => {
   try {
     const enquiry = await ContactEnquiry.findByIdAndUpdate(
@@ -521,7 +569,10 @@ r.patch('/enquiries/:id/read', async (req, res, next) => {
   }
 });
 
+// =====================================
 // MARK ENQUIRY AS UNREAD
+// =====================================
+
 r.patch('/enquiries/:id/unread', async (req, res, next) => {
   try {
     const enquiry = await ContactEnquiry.findByIdAndUpdate(
@@ -559,7 +610,10 @@ r.patch('/enquiries/:id/unread', async (req, res, next) => {
   }
 });
 
+// =====================================
 // DELETE ENQUIRY
+// =====================================
+
 r.delete('/enquiries/:id', async (req, res, next) => {
   try {
     const enquiry = await ContactEnquiry.findByIdAndDelete(
